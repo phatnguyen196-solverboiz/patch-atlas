@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PatchAtlas | Representation under texture shift</title>
+<style>
+:root { color-scheme: dark; --ink:#edf1fb; --dim:#a9b7ca; --amber:#f1bd76; --line:#293754; --panel:#13213a; --paper:#0d1729; font:16px/1.5 system-ui, sans-serif; background:var(--paper); color:var(--ink); }
+* { box-sizing:border-box; }
+body { margin:0; }
+.wrap { width:min(1180px,calc(100% - 52px)); margin-inline:auto; }
+header { border-bottom:1px solid var(--line); }
+.masthead { min-height:65px; display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.brand { display:flex; align-items:center; gap:.6rem; font-size:1.05rem; font-weight:730; }
+.mark { display:grid; place-items:center; width:1.75rem; height:1.75rem; border:1px solid #845d33; border-radius:5px; color:var(--amber); }
+.mono { color:var(--dim); font:.76rem/1.5 ui-monospace,Consolas,monospace; }
+.hero { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:end; gap:2rem; padding:58px 0 42px; }
+h1 { font-size:clamp(2.65rem,6.65vw,5.3rem); font-weight:770; line-height:.98; letter-spacing:-.072em; margin:0; }
+h1 span { color:var(--amber); }
+.hero p { max-width:29rem; margin:0 .25rem 0 0; color:#bdc8db; font-size:1.07rem; }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.panel + .panel { margin-top:22px; }
+.section-head { display:flex; align-items:start; justify-content:space-between; gap:1rem; padding:20px 23px 16px; }
+h2 { margin:0; font-size:1.1rem; letter-spacing:-.015em; }
+.section-head p { color:var(--dim); margin:6px 0 0; font-size:.9rem; }
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; min-width:540px; }
+th,td { text-align:right; padding:11px 19px; border-top:1px solid var(--line); }
+thead th { color:var(--dim); font-size:.75rem; font-weight:650; }
+tbody th { font-weight:600; }
+th:first-child { text-align:left; padding-left:23px; }
+td { font:610 .88rem/1.4 ui-monospace,Consolas,monospace; }
+tr.featured { background:#1c2b46; }
+tr.featured th, tr.featured td:nth-child(3) { color:var(--amber); }
+.examples { padding:1px 23px 22px; }
+.selector { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:15px; }
+button { border:1px solid #435476; background:transparent; color:var(--ink); padding:6px 11px; border-radius:6px; font:inherit; font-size:.84rem; cursor:pointer; }
+button[aria-pressed="true"] { background:var(--amber); border-color:var(--amber); color:#211808; font-weight:700; }
+button:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.tiles { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px; }
+figure { margin:0; padding:10px; border:1px solid var(--line); border-radius:7px; background:var(--paper); }
+canvas { width:100%; aspect-ratio:1; display:block; image-rendering:pixelated; border-radius:3px; }
+figcaption { margin-top:7px; font-size:.75rem; color:#c3cbdf; }
+.decisions { margin-top:17px; border-top:1px solid var(--line); padding-top:12px; }
+.decisions strong { color:var(--amber); }
+.decisions ul { margin:5px 0 0; color:#c0cbde; padding-left:18px; font-size:.81rem; }
+footer { color:var(--dim); font-size:.8rem; padding:20px 0 46px; }
+@media(max-width:700px) { .wrap { width:calc(100% - 30px); } .hero { grid-template-columns:minmax(0,1fr); gap:15px; padding:36px 0 25px; } .hero p { font-size:.94rem; } .masthead .mono { text-align:right; } .section-head { flex-wrap:wrap; gap:3px; } .section-head,.examples { padding-inline:13px; } .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+<header><div class="wrap masthead"><div class="brand"><span class="mark" aria-hidden="true">▦</span>PatchAtlas</div><span class="mono">Self-supervised vision experiment</span></div></header>
+<main class="wrap">
+  <section class="hero">
+    <h1>Same shape.<br><span>Different texture.</span></h1>
+    <p>Change only the background to see which frozen encoders preserve enough shape information for a linear classifier to recognize the original figure.</p>
+  </section>
+  <section class="panel" aria-labelledby="benchmark-title">
+    <div class="section-head"><div><h2 id="benchmark-title">Frozen probe benchmark</h2><p>The seen condition pairs each shape with one texture. The shifted condition tries the other three.</p></div><span class="mono" id="run-size"></span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">Representation</th><th scope="col">Seen texture</th><th scope="col">Shifted texture</th><th scope="col">Prediction flips</th><th scope="col">Correct on all four</th></tr></thead>
+      <tbody id="metrics"></tbody>
+    </table></div>
+  </section>
+  <section class="panel" aria-labelledby="examples-title">
+    <div class="section-head"><div><h2 id="examples-title">Inspect paired views</h2><p>Both masked decoders fill the same hidden patches. The probe predictions compare complete images.</p></div></div>
+    <div class="examples">
+      <div class="selector" id="selector" aria-label="Displayed shape"></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="decisions mono" id="decisions" aria-live="polite"></div>
+    </div>
+  </section>
+  <footer id="provenance"></footer>
+</main>
+<script type="application/json" id="report-data">__PATCH_ATLAS_RESULTS__</script>
+<script>
+const run = JSON.parse(document.getElementById('report-data').textContent);
+const root = (id) => document.getElementById(id);
+function node(tag, text) { const out = document.createElement(tag); if (text !== undefined) out.textContent = text; return out; }
+const pct = (count,total) => `${(100*count/total).toFixed(1)}%`;
+root('run-size').textContent = `${run.config.train_per_shape * 4} labeled training images / ${run.config.test_per_shape * 4} held-out shapes`;
+root('provenance').textContent = `Synthetic images · seed ${run.config.seed} · ${run.config.steps} updates per MAE · ${run.config.readout} readout · PyTorch ${run.torch_version}`;
+for (const [key, values] of Object.entries(run.metrics)) {
+  const row = node('tr');
+  if (key === 'paired') row.className = 'featured';
+  const name = node('th', run.labels[key]);
+  name.scope = 'row';
+  row.append(name, node('td', pct(values.id_correct,values.id_total)), node('td', pct(values.ood_correct,values.ood_total)),
+             node('td', pct(values.flip_count,values.flip_total)), node('td', pct(values.robust_count,values.robust_total)));
+  root('metrics').append(row);
+}
+function addTile(pixels, title, mask) {
+  const fig = node('figure');
+  const canvas = node('canvas');
+  canvas.width = canvas.height = 24;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', title);
+  const image = atob(pixels);
+  const missing = mask ? atob(mask) : null;
+  const ctx = canvas.getContext('2d');
+  const frame = ctx.createImageData(24,24);
+  for (let i=0; i<image.length; i++) {
+    const value = image.charCodeAt(i);
+    const shade = missing && missing.charCodeAt(i) ? [28,48,78] : [value,value,Math.min(255,value+7)];
+    frame.data.set([...shade,255],i*4);
+  }
+  ctx.putImageData(frame,0,0);
+  fig.append(canvas,node('figcaption',title)); root('tiles').append(fig);
+}
+const buttons = run.examples.map((example, i) => {
+  const button = node('button', example.shape);
+  button.type = 'button';
+  button.addEventListener('click', () => show(i));
+  root('selector').append(button);
+  return button;
+});
+function show(index) {
+  const example = run.examples[index];
+  buttons.forEach((button,i) => button.setAttribute('aria-pressed',String(i===index)));
+  root('tiles').replaceChildren();
+  addTile(example.input, `Seen texture · ${example.id_texture}`);
+  addTile(example.shifted, `Shifted texture · ${example.ood_texture}`);
+  addTile(example.input, 'Visible encoder patches', example.mask);
+  addTile(example.same, 'Same-texture completion');
+  addTile(example.paired, 'Paired-texture completion');
+  const list = node('ul');
+  for (const [key,pred] of Object.entries(example.decisions)) {
+    list.append(node('li', `${run.labels[key]}  ·  ${pred[0]} → ${pred[1]}`));
+  }
+  root('decisions').replaceChildren(node('strong','Predicted shape from seen to shifted texture'),list);
+}
+show(0);
+</script>
+</html>
