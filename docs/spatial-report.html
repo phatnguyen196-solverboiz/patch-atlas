@@ -53,9 +53,9 @@ footer { color:var(--dim); font-size:.8rem; padding:20px 0 46px; }
     <p>Change only the background to see which frozen encoders preserve enough shape information for a linear classifier to recognize the original figure.</p>
   </section>
   <section class="panel" aria-labelledby="benchmark-title">
-    <div class="section-head"><div><h2 id="benchmark-title">Frozen probe benchmark</h2><p>The seen condition pairs each shape with one texture. The shifted condition tries the other three.</p></div><span class="mono" id="run-size"></span></div>
+    <div class="section-head"><div><h2 id="benchmark-title">Frozen probe benchmark</h2><p id="probe-design">The seen condition pairs each shape with one texture. The shifted condition tries the other three.</p></div><span class="mono" id="run-size"></span></div>
     <div class="table-wrap"><table>
-      <thead><tr><th scope="col">Representation</th><th scope="col">Seen texture</th><th scope="col">Shifted texture</th><th scope="col">Prediction flips</th><th scope="col">Correct on all four</th></tr></thead>
+      <thead><tr><th scope="col">Representation</th><th id="primary-texture" scope="col">Seen texture</th><th id="other-texture" scope="col">Shifted texture</th><th scope="col">Prediction flips</th><th scope="col">Correct on all four</th></tr></thead>
       <tbody id="metrics"></tbody>
     </table></div>
   </section>
@@ -75,6 +75,14 @@ const run = JSON.parse(document.getElementById('report-data').textContent);
 const root = (id) => document.getElementById(id);
 function node(tag, text) { const out = document.createElement(tag); if (text !== undefined) out.textContent = text; return out; }
 const pct = (count,total) => `${(100*count/total).toFixed(1)}%`;
+const balanced = run.config.probe_textures === 'balanced';
+const firstTexture = balanced ? 'Canonical texture' : 'Seen texture';
+const secondTexture = balanced ? 'Other texture' : 'Shifted texture';
+if (balanced) {
+  root('probe-design').textContent = 'For each shape, the labeled training set divides its views evenly across all four backgrounds. Evaluation retains the canonical and other texture groups for comparison at the same label budget.';
+  root('primary-texture').textContent = firstTexture;
+  root('other-texture').textContent = secondTexture;
+}
 root('run-size').textContent = `${run.config.train_per_shape * 4} labeled training images / ${run.config.test_per_shape * 4} held-out shapes`;
 root('provenance').textContent = `Synthetic images · seed ${run.config.seed} · ${run.config.steps} updates per MAE · ${run.config.readout} readout · PyTorch ${run.torch_version}`;
 for (const [key, values] of Object.entries(run.metrics)) {
@@ -115,8 +123,8 @@ function show(index) {
   const example = run.examples[index];
   buttons.forEach((button,i) => button.setAttribute('aria-pressed',String(i===index)));
   root('tiles').replaceChildren();
-  addTile(example.input, `Seen texture · ${example.id_texture}`);
-  addTile(example.shifted, `Shifted texture · ${example.ood_texture}`);
+  addTile(example.input, `${firstTexture} · ${example.id_texture}`);
+  addTile(example.shifted, `${secondTexture} · ${example.ood_texture}`);
   addTile(example.input, 'Visible encoder patches', example.mask);
   addTile(example.same, 'Same-texture completion');
   addTile(example.paired, 'Paired-texture completion');
@@ -124,7 +132,7 @@ function show(index) {
   for (const [key,pred] of Object.entries(example.decisions)) {
     list.append(node('li', `${run.labels[key]}  ·  ${pred[0]} → ${pred[1]}`));
   }
-  root('decisions').replaceChildren(node('strong','Predicted shape from seen to shifted texture'),list);
+  root('decisions').replaceChildren(node('strong',`Predicted shape from ${firstTexture.toLowerCase()} to ${secondTexture.toLowerCase()}`),list);
 }
 show(0);
 </script>

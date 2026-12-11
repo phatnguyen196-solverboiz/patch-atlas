@@ -54,6 +54,25 @@ Keeping patch positions gave the largest improvement for the trained models. Wit
 
 Prediction flips measure disagreement with the prediction for the same shape under the seen texture. The strongest robustness metric requires the probe to classify all four textures correctly for a geometry. The JSON includes an empirical 95% bootstrap interval for the shifted-minus-seen accuracy gap, resampling complete geometries together.
 
+## Balanced probe control
+
+```bash
+python -m patch_atlas --threads 1 eval --checkpoint checkpoints/default.pt --readout spatial --probe-textures balanced
+```
+
+The balanced control gives each shape equal representation across the four background categories, while keeping one labeled view per geometry. It uses the same 64 training geometries, held-out views, checkpoint, readout, and optimizer as the confounded probe. For each shape, four labeled examples use each background. The control requires a per-shape label budget divisible by four.
+
+The canonical evaluation group still uses the original shape-to-texture mapping. Its complement measures accuracy on the other three textures, each of which appears in the balanced probe's training data. The report labels these groups accordingly. [Balanced control report](docs/balanced-report.html) · [Metric data](docs/balanced-metrics.json)
+
+| Spatial representation | Confounded probe, other textures | Balanced probe, other textures |
+| --- | ---: | ---: |
+| Raw pixels | 821/1,200 (68.4%) | 826/1,200 (68.8%) |
+| Random MAE encoder | 537/1,200 (44.8%) | 777/1,200 (64.8%) |
+| Same-texture MAE | 556/1,200 (46.3%) | 789/1,200 (65.8%) |
+| Paired-texture MAE | 689/1,200 (57.4%) | 775/1,200 (64.6%) |
+
+The paired-objective advantage depended on the label assignment in this run. With balanced labels, both learned representations improved on the other-texture group, and the same-texture encoder led the paired encoder by 1.2 percentage points.
+
 The experiment uses one training seed and four procedural foreground families. The pretraining simulator supplies paired views and deliberately isolates background. Results characterize this intervention and label budget on synthetic images.
 
 ## Research

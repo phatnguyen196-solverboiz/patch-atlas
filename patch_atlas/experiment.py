@@ -84,13 +84,30 @@ def features(view_bank: torch.Tensor, model: MaskedAutoencoder | None, readout: 
     return encoded.reshape(*view_bank.shape[:2], -1).clone()
 
 
-def paired_predictions(training: torch.Tensor, labels: torch.Tensor, test: torch.Tensor) -> torch.Tensor:
-    """Fit multinomial logistic regression using only the confounded labeled views."""
-    train_id = training[torch.arange(len(labels)), labels]
-    mean = train_id.mean(dim=0)
-    deviation = train_id.std(dim=0, unbiased=False).clamp_min(.02)
-    standardized = (train_id - mean) / deviation
-    head = nn.Linear(train_id.shape[1], len(SHAPES))
+def probe_texture_indices(labels: torch.Tensor, design: str) -> torch.Tensor:
+    if design == "confounded":
+        return labels
+    if design != "balanced":
+        raise ValueError(f"Unknown probe texture design: {design}")
+    selected = torch.empty_like(labels)
+    for shape in range(len(SHAPES)):
+        matching = labels == shape
+        count = int(matching.sum())
+        if count % len(TEXTURES):
+            raise ValueError(f"Balanced probe needs a multiple of {len(TEXTURES)} examples per shape")
+        selected[matching] = torch.arange(count, device=labels.device) % len(TEXTURES)
+    return selected
+
+
+def paired_predictions(training: torch.Tensor, labels: torch.Tensor, test: torch.Tensor,
+                       texture_indices: torch.Tensor | None = None) -> torch.Tensor:
+    """Fit multinomial logistic regression using one view per labeled geometry."""
+    selected = labels if texture_indices is None else texture_indices
+    labeled_views = training[torch.arange(len(labels)), selected]
+    mean = labeled_views.mean(dim=0)
+    deviation = labeled_views.std(dim=0, unbiased=False).clamp_min(.02)
+    standardized = (labeled_views - mean) / deviation
+    head = nn.Linear(labeled_views.shape[1], len(SHAPES))
     nn.init.zeros_(head.weight)
     nn.init.zeros_(head.bias)
     optimizer = torch.optim.LBFGS(head.parameters(), lr=1.0, max_iter=55, line_search_fn="strong_wolfe")
@@ -155,10 +172,12 @@ def examples(views, labels, models, predictions, keep, seed):
             for index in range(len(SHAPES))]
 
 
-def evaluate(checkpoint: Path, train_per_shape: int, test_per_shape: int, readout: str = "mean") -> dict:
+def evaluate(checkpoint: Path, train_per_shape: int, test_per_shape: int, readout: str = "mean",
+             probe_textures: str = "confounded") -> dict:
     config, models, losses = load(checkpoint)
     seed = config["seed"]
     training, labels = all_views(train_per_shape, seed + 200_000)
+    texture_indices = probe_texture_indices(labels, probe_textures)
     heldout, truth = all_views(test_per_shape, seed + 300_000)
     rng = torch.Generator().manual_seed(seed + 500_000)
     resamples = torch.randint(len(truth), (600, len(truth)), generator=rng)
@@ -166,10 +185,14 @@ def evaluate(checkpoint: Path, train_per_shape: int, test_per_shape: int, readou
     results = {}
     for key in MODELS:
         model = models.get(key)
-        pred = paired_predictions(features(training, model, readout), labels, features(heldout, model, readout))
+        pred = paired_predictions(features(training, model, readout), labels,
+                                  features(heldout, model, readout), texture_indices)
         results[key] = split_metrics(pred, truth, resamples)
         predictions[key] = pred
-    return {"config": {**config, "train_per_shape": train_per_shape, "test_per_shape": test_per_shape, "readout": readout},
+    config = {**config, "train_per_shape": train_per_shape, "test_per_shape": test_per_shape, "readout": readout}
+    if probe_textures == "balanced":
+        config["probe_textures"] = probe_textures
+    return {"config": config,
             "torch_version": str(torch.__version__), "parameters": sum(p.numel() for p in models["same"].parameters()),
             "labels": MODELS, "metrics": results,
             "loss_summary": {key: {"first_25": sum(series[:25]) / len(series[:25]),

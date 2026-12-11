@@ -6,7 +6,7 @@ import unittest
 import torch
 
 from patch_atlas.data import SIDE, all_views, geometry, pretrain_batch
-from patch_atlas.experiment import evaluate, split_metrics, train
+from patch_atlas.experiment import evaluate, probe_texture_indices, split_metrics, train
 from patch_atlas.model import MaskedAutoencoder, gather, mask_positions, masked_mse, patchify, unpatchify
 from patch_atlas.report import write_report
 
@@ -67,6 +67,16 @@ class PatchAtlasTests(unittest.TestCase):
         with torch.inference_mode():
             self.assertEqual(model.representation(tokens, "spatial").shape, (2, 16 * 40))
             self.assertEqual(model.representation(tokens, "mean").shape, (2, 40))
+
+    def test_balanced_probe_uses_each_texture_equally_at_the_same_label_budget(self):
+        labels = torch.arange(4).repeat_interleave(8)
+        balanced = probe_texture_indices(labels, "balanced")
+        self.assertEqual(balanced.shape, labels.shape)
+        for shape in range(4):
+            self.assertEqual(torch.bincount(balanced[labels == shape]).tolist(), [2, 2, 2, 2])
+        self.assertTrue(torch.equal(probe_texture_indices(labels, "confounded"), labels))
+        with self.assertRaises(ValueError):
+            probe_texture_indices(labels[:-1], "balanced")
 
     def test_end_to_end_checkpoint_and_offline_report(self):
         with tempfile.TemporaryDirectory() as scratch:

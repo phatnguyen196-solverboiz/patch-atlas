@@ -4,6 +4,7 @@ from pathlib import Path
 
 import torch
 
+from .data import TEXTURES
 from .experiment import DEFAULT_KEEP, DEFAULT_SEED, DEFAULT_STEPS, MODELS, evaluate, train
 from .model import TOKENS
 
@@ -28,6 +29,8 @@ def add_evaluation(parser):
     parser.add_argument("--train-per-shape", type=integer(2, 2_000), default=16)
     parser.add_argument("--test-per-shape", type=integer(2, 2_000), default=100)
     parser.add_argument("--readout", choices=("mean", "spatial"), default="mean")
+    parser.add_argument("--probe-textures", choices=("confounded", "balanced"), default="confounded",
+                        help="choose the texture assignment for labeled probe examples")
     parser.add_argument("--json-out", type=Path, default=Path("runs/metrics.json"))
     parser.add_argument("--report", type=Path, default=Path("runs/report.html"))
 
@@ -48,6 +51,8 @@ def main():
     args = parser.parse_args()
     if args.command in {"eval", "run"} and len({args.checkpoint.resolve(), args.json_out.resolve(), args.report.resolve()}) != 3:
         parser.error("Checkpoint, metrics, and report require distinct output paths.")
+    if args.command in {"eval", "run"} and args.probe_textures == "balanced" and args.train_per_shape % len(TEXTURES):
+        parser.error(f"Balanced probe requires --train-per-shape to be a multiple of {len(TEXTURES)}.")
     torch.set_num_threads(args.threads)
     torch.use_deterministic_algorithms(True)
 
@@ -59,8 +64,9 @@ def main():
             parser.error(f"Train a checkpoint first. Missing {args.checkpoint}.")
         from .report import write_report
 
-        result = evaluate(args.checkpoint, args.train_per_shape, args.test_per_shape, args.readout)
-        print(f"{'Representation':<25} {'ID':>8} {'OOD':>8} {'Style flips':>12} {'All styles':>12}")
+        result = evaluate(args.checkpoint, args.train_per_shape, args.test_per_shape, args.readout, args.probe_textures)
+        first, second = ("Canonical", "Other") if args.probe_textures == "balanced" else ("ID", "OOD")
+        print(f"{'Representation':<25} {first:>9} {second:>9} {'Style flips':>12} {'All styles':>12}")
         for key, metric in result["metrics"].items():
             fractions = [f"{metric[name] / metric[total]:.1%}" for name, total in (
                 ("id_correct", "id_total"), ("ood_correct", "ood_total"),
